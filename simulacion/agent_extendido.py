@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Tuple, Optional, Dict, List
 
 from simulacion.colisiones import anotar
-from simulacion.reglas_etapa import candidatas, clasificar_rechazo, etapa_de, proponer_destino
+from simulacion.reglas_etapa import candidatas, causas_aplicables, etapa_de, proponer_destino
 
 
 class ContadorReemplazos:
@@ -41,14 +41,18 @@ class ContadorReemplazos:
         self.se_movio = {1: 0, 2: 0, 3: 0}
         self.se_quedo_por_regla = {1: 0, 2: 0, 3: 0}
         self.causas = {etapa: {causa: 0 for causa in self.CAUSAS} for etapa in (1, 2, 3)}
+        # [CAMBIO] antes: solo se guardaba la primera causa -> ahora: la combinación completa, sin llamar a random
+        self.combinaciones = {1: {}, 2: {}, 3: {}}
 
-    def anotar(self, etapa: int, causa: Optional[str]) -> None:
+    def anotar(self, etapa: int, causa: Optional[str], simultaneas: Optional[tuple] = None) -> None:
         self.pasos_con_ruta[etapa] += 1
         if causa is None:
             self.conservada[etapa] += 1
             return
         self.reemplazada[etapa] += 1
         self.causas[etapa][causa] += 1
+        clave = tuple(simultaneas) if simultaneas else (causa,)
+        self.combinaciones[etapa][clave] = self.combinaciones[etapa].get(clave, 0) + 1
 
     def anotar_quedarse(self, etapa: int, resolucion: str) -> None:
         """La ruta pedía la celda actual. No llama a random."""
@@ -72,6 +76,8 @@ class ContadorReemplazos:
             self.se_quedo_por_regla[etapa] += otro.se_quedo_por_regla[etapa]
             for causa in self.CAUSAS:
                 self.causas[etapa][causa] += otro.causas[etapa][causa]
+            for clave, cuenta in otro.combinaciones[etapa].items():
+                self.combinaciones[etapa][clave] = self.combinaciones[etapa].get(clave, 0) + cuenta
 
 
 def sumar_reemplazos(agentes) -> ContadorReemplazos:
@@ -404,8 +410,11 @@ class AgentExtendido:
             aceptada = celda in opciones
             if self.contar_reemplazos:
                 # [CAMBIO] antes: el reemplazo no se anotaba -> ahora: se anota la causa sin llamar a random
-                causa = None if aceptada else clasificar_rechazo(phi, ocupadas, x, y, etapa, celda)
-                self.reemplazos.anotar(etapa, causa)
+                if aceptada:
+                    self.reemplazos.anotar(etapa, None)
+                else:
+                    simultaneas = causas_aplicables(phi, ocupadas, x, y, etapa, celda)
+                    self.reemplazos.anotar(etapa, simultaneas[0], simultaneas)
             if aceptada:
                 return celda
         return proponer_destino(phi, ocupadas, x, y, etapa)

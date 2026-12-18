@@ -13,7 +13,7 @@ from simulacion.agent_extendido import AgentExtendido, mover_agentes_con_conflic
 from simulacion.agentes import Agente, mover_agentes
 from simulacion.grilla.floor_field import Floor_field
 from simulacion.nodos.path_selector import PathSelector
-from simulacion.reglas_etapa import candidatas, proponer_destino
+from simulacion.reglas_etapa import candidatas, causas_aplicables, clasificar_rechazo, proponer_destino
 
 
 def _grilla():
@@ -147,6 +147,23 @@ def test_ruta_igual_a_la_posicion_obliga_a_salir_en_etapa_i_y_iii():
     for ansiedad in (0, 25):
         destino = _pru(campo, 2, 2, ansiedad, ruta, ocupadas)
         assert destino == (1, 2)
+
+
+def test_causas_aplicables_no_usa_el_azar_y_respeta_el_orden():
+    campo = _grilla()
+    phi = campo.valores
+    casos = (
+        (1, (3, 2), set(), ("subiria", "no_minimo_absoluto")),
+        (1, (2, 1), set(), ("no_minimo_absoluto",)),
+        (1, (1, 2), {(1, 2)}, ("ocupada",)),
+        (1, (4, 2), set(), ("no_vecina",)),
+        (1, (5, 2), {(5, 2)}, ("no_vecina", "ocupada")),
+        (3, (3, 2), set(), ("no_minimo_libre",)),
+        (3, (3, 2), {(3, 2)}, ("ocupada", "no_minimo_libre")),
+    )
+    for etapa, celda, ocupadas, esperadas in casos:
+        assert causas_aplicables(phi, ocupadas, 2, 2, etapa, celda) == esperadas
+        assert clasificar_rechazo(phi, ocupadas, 2, 2, etapa, celda) == esperadas[0]
 
 
 def test_simulacion_corta_pff_y_pru():

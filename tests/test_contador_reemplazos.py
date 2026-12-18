@@ -164,3 +164,4 @@ def test_flag_false_vuelve_a_pisar_la_celda_de_la_ruta():
     assert destino in {(1, 1), (1, 2), (1, 3)}
     assert encendido.reemplazos.reemplazada[1] == 1
     assert encendido.reemplazos.causas[1]["subiria"] == 1
+    assert encendido.reemplazos.combinaciones[1][("subiria", "no_minimo_absoluto")] == 1

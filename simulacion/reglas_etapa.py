@@ -81,32 +81,66 @@ def candidatas(phi, ocupadas, x: int, y: int, etapa: int) -> list[tuple[int, int
     return [(nx, ny) for nx, ny, valor in libres if valor == minimo]
 
 
-def clasificar_rechazo(phi, ocupadas, x: int, y: int, etapa: int, celda) -> str:
-    """Por qué la celda de la ruta no es candidata. No usa el azar.
+_ORDEN_CAUSAS = (
+    "no_vecina",
+    "ocupada",
+    "subiria",
+    "no_minimo_absoluto",
+    "no_minimo_libre",
+)
 
-    # [DUDA] una celda puede caer en varias causas. Se guarda una sola, en este orden:
-    # no_vecina, ocupada, subiria, no_minimo_absoluto, no_minimo_libre.
-    # [DUDA] la etapa I también rechaza una libre que no es el mínimo absoluto, aunque φ baje o se quede igual.
-    # Esa causa no estaba en la lista pedida; se anota como no_minimo_absoluto para que el desglose sume.
-    # [DUDA] una celda con φ >= 500 o fuera del mapa se anota como no_vecina.
+
+def causas_aplicables(phi, ocupadas, x: int, y: int, etapa: int, celda) -> tuple[str, ...]:
+    """Todas las causas que aplican, en el orden de clasificar_rechazo. Sin azar.
+
+    # [DUDA] la primera es la causa exclusiva del porcentaje. Las demás solo entran en la tabla de combinaciones.
+    # [DUDA] una celda con φ >= 500 o fuera del mapa es no_vecina y no se evalúa φ.
     """
     sx, sy = int(celda[0]), int(celda[1])
     height, width = phi.shape
-    if max(abs(sx - x), abs(sy - y)) != 1 or not (0 <= sx < width and 0 <= sy < height):
-        return "no_vecina"
-    valor = float(phi[sy, sx])
-    if valor >= 500:
-        return "no_vecina"
-    if (sx, sy) in set(ocupadas):
-        return "ocupada"
-    actual = float(phi[y, x])
-    if etapa in (1, 2) and valor > actual:
-        return "subiria"
-    if etapa == 1:
-        return "no_minimo_absoluto"
-    if etapa == 3:
-        return "no_minimo_libre"
-    return "subiria"
+    ocupadas = set(ocupadas)
+    en_mapa = 0 <= sx < width and 0 <= sy < height
+    vecina = max(abs(sx - x), abs(sy - y)) == 1 and en_mapa
+    valor = float(phi[sy, sx]) if en_mapa else None
+    pared = valor is not None and valor >= 500
+    marcas: set[str] = set()
+    if not vecina or pared:
+        marcas.add("no_vecina")
+    if (sx, sy) in ocupadas:
+        marcas.add("ocupada")
+    if vecina and not pared:
+        actual = float(phi[y, x])
+        vecinos = _vecinos(phi, x, y)
+        if etapa in (1, 2) and valor > actual:
+            marcas.add("subiria")
+        if etapa == 1 and vecinos:
+            minimo = min(item[2] for item in vecinos)
+            no_desciende = valor == minimo and minimo >= actual and (sx, sy) not in ocupadas
+            if valor != minimo or no_desciende:
+                marcas.add("no_minimo_absoluto")
+        if etapa == 3:
+            libres = [item for item in vecinos if (item[0], item[1]) not in ocupadas]
+            es_minimo_libre = bool(libres) and (sx, sy) not in ocupadas and valor == min(
+                item[2] for item in libres
+            )
+            if not es_minimo_libre:
+                marcas.add("no_minimo_libre")
+    if not marcas:
+        # [DUDA] etapa II no debería rechazar una libre con φ <= actual; el residuo queda como subiria
+        marcas.add("subiria")
+    return tuple(causa for causa in _ORDEN_CAUSAS if causa in marcas)
+
+
+def clasificar_rechazo(phi, ocupadas, x: int, y: int, etapa: int, celda) -> str:
+    """Causa exclusiva. No usa el azar.
+
+    # [CAMBIO] antes: el orden estaba escrito en esta función -> ahora: devuelve la primera de causas_aplicables
+    # [DUDA] una celda puede caer en varias causas. El porcentaje usa solo la primera, en este orden:
+    # no_vecina, ocupada, subiria, no_minimo_absoluto, no_minimo_libre.
+    # [DUDA] la etapa I también rechaza una libre que no es el mínimo absoluto, aunque φ baje o se quede igual.
+    # Esa causa no estaba en la lista pedida; se anota como no_minimo_absoluto para que el desglose sume.
+    """
+    return causas_aplicables(phi, ocupadas, x, y, etapa, celda)[0]
 
 
 def proponer_destino(phi, ocupadas, x: int, y: int, etapa: int) -> tuple[int, int]:

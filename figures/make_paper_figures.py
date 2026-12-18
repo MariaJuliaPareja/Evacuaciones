@@ -644,7 +644,8 @@ def _fraction_and_diagnostics(counts: np.ndarray, steps: int) -> np.ndarray:
 
 
 def run_pff_once(ff: Floor_field, posiciones, u_i: float, u_ii: float) -> dict:
-    agentes = [Agente(x, y, ff, U_I=u_i, U_II=u_ii) for x, y in posiciones]
+    # [CAMBIO] antes: Agente sin ramirez2021 -> ahora: ramirez2021=True explícito
+    agentes = [Agente(x, y, ff, U_I=u_i, U_II=u_ii, ramirez2021=True) for x, y in posiciones]
     counts = np.zeros((ff.height, ff.width), dtype=np.int32)
     jumps: list[tuple[tuple[int, int], tuple[int, int]]] = []
     jump_total = 0

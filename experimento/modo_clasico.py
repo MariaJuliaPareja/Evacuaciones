@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from experimento.config import SEED_BASE
 from experimento.metricas import calcular_metricas
 
 try:
@@ -129,7 +130,9 @@ def correr_simulacion_clasica(escenario, rho, n_sims) -> dict:
     ensemble: list[list[dict]] = []
 
     for i in range(int(n_sims)):
-        semilla = 2026 + i
+        # [CAMBIO] antes: semilla = 2026 + i -> ahora: SEED_BASE de config.py
+        # [DUDA] con U=1e9 todos están en etapa I y la regla 1 espera el mínimo absoluto; ya no es el greedy de Varas
+        semilla = SEED_BASE + i
         historia = _simular_una_corrida(
             width=esc["width"],
             height=esc["height"],

@@ -126,6 +126,29 @@ def test_pru_etapa_iii_no_sigue_una_celda_que_no_es_el_minimo_libre():
     assert destino in {(1, 1), (1, 2), (1, 3)}
 
 
+def test_ruta_igual_a_la_posicion_obliga_a_salir_en_etapa_i_y_iii():
+    """La celda de la ruta es (2, 2), que es donde está el agente.
+
+    La única celda libre que la regla obliga es (1, 2), en etapa I y en etapa III.
+    """
+    campo = _grilla()
+    ocupadas = {
+        (2, 2): 1,
+        (1, 1): 1,
+        (1, 3): 1,
+        (2, 1): 1,
+        (2, 3): 1,
+        (3, 1): 1,
+        (3, 2): 1,
+        (3, 3): 1,
+    }
+    # _indice_destino salta una sola vez la celda actual; la siguiente sigue siendo (2, 2).
+    ruta = [(2, 2), (2, 2)]
+    for ansiedad in (0, 25):
+        destino = _pru(campo, 2, 2, ansiedad, ruta, ocupadas)
+        assert destino == (1, 2)
+
+
 def test_simulacion_corta_pff_y_pru():
     ff = Floor_field(7, 7, [(0, 3)], [])
     random.seed(1)

@@ -370,11 +370,14 @@ class AgentExtendido:
         # [AUDITORÍA REGLAS PFF] CORREGIDO — reglas 1, 2 y 3: la ruta solo pasa si es candidata legal
         # [CAMBIO] antes: se pisaba la siguiente celda de la ruta, o el greedy de 4 vecinos, sin mirar la etapa ni si esa celda era el mínimo -> ahora: si la celda no es candidata (ocupada, cuesta arriba en I/II, o no es el mínimo libre en III) se usa proponer_destino
         # [DUDA] si la celda de la ruta es una candidata legal, PRU la conserva y no sortea; el azar de la etapa II queda dentro de proponer_destino
-        # [DUDA] una celda de ruta igual a la posición actual se cuenta como conservada
+        # [CAMBIO] antes: celda == (x, y) se aceptaba y el agente se quedaba en las 3 etapas sin consultar la regla -> ahora: quedarse no es candidata legal en ninguna etapa y esa celda pasa por proponer_destino
+        # [DUDA] si no hay candidata, proponer_destino igual puede devolver (x, y); eso ya es la regla, no un atajo que se salta la etapa
         if siguiente is not None:
             celda = (int(siguiente[0]), int(siguiente[1]))
+            if celda == (x, y):
+                return proponer_destino(phi, ocupadas, x, y, etapa)
             opciones = candidatas(phi, ocupadas, x, y, etapa)
-            aceptada = celda == (x, y) or celda in opciones
+            aceptada = celda in opciones
             if self.contar_reemplazos:
                 # [CAMBIO] antes: el reemplazo no se anotaba -> ahora: se anota la causa sin llamar a random
                 causa = None if aceptada else clasificar_rechazo(phi, ocupadas, x, y, etapa, celda)

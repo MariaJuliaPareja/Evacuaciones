@@ -1085,8 +1085,16 @@ def main(argv: list[str] | None = None) -> None:
                 star_size=55,
                 figsize=(TEXT_IN, 4.8),
             )
+        elif fig == "3":
+            make_occupancy_grid(
+                aircraft_scenario,
+                "fig3_occupancy_airplane",
+                n_runs,
+                star_size=28,
+                figsize=(TEXT_IN, 8.4),
+            )
         else:
-            raise SystemExit("Esta revision dibuja las figuras 1 y 2.")
+            raise SystemExit("Esta revision dibuja las figuras 1, 2 y 3.")
 
 
 if __name__ == "__main__":

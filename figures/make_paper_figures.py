@@ -1047,6 +1047,82 @@ def make_occupancy_grid(scenario, stem: str, n_runs: int, star_size: float, figs
     )
 
 
+def _leer_fracciones(path: Path) -> list[dict]:
+    exigir_procedencia(path)
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    salida = []
+    for row in rows:
+        if abs(float(row["rho"]) - RHO) > 1e-9:
+            continue
+        salida.append(
+            {
+                "d_inv": float(row["d_inv"]),
+                "I": float(row["fI"]),
+                "II": float(row["fII"]),
+                "III": float(row["fIII"]),
+            }
+        )
+    if not salida:
+        raise SystemExit(f"No dibujo la figura: {path.name} no tiene filas con rho={RHO}.")
+    salida.sort(key=lambda item: item["d_inv"])
+    return salida
+
+
+def make_stress_stages() -> None:
+    """Fraction in stages I–III versus 1/d, from the official seeded CSVs."""
+    fuentes = {
+        ("classroom", "PFF"): ROOT / "tabla_sala_de_clases_pff_ramirez2021_seeded.csv",
+        ("classroom", "PRU"): ROOT / "tabla_sala_de_clases_pru_fixed.csv",
+        ("aircraft", "PFF"): ROOT / "tabla_avion_dos_puertas_pff_ramirez2021_seeded.csv",
+        ("aircraft", "PRU"): ROOT / "tabla_avion_dos_puertas_pru_fixed.csv",
+    }
+    for path in fuentes.values():
+        exigir_procedencia(path)
+    series = {key: _leer_fracciones(path) for key, path in fuentes.items()}
+    fig, axes = plt.subplots(2, 2, figsize=(TEXT_IN, 4.6), sharex=True, sharey=True, squeeze=False)
+    orden = [
+        (("classroom", "PFF"), "(a) Classroom, PFF"),
+        (("classroom", "PRU"), "(b) Classroom, PRU"),
+        (("aircraft", "PFF"), "(c) Aircraft, PFF"),
+        (("aircraft", "PRU"), "(d) Aircraft, PRU"),
+    ]
+    for ax, (key, title) in zip(axes.ravel(), orden):
+        rows = series[key]
+        x = [row["d_inv"] for row in rows]
+        for stage in ("I", "II", "III"):
+            ax.plot(
+                x,
+                [row[stage] for row in rows],
+                color=STAGE_COLORS[stage],
+                lw=1.2,
+                marker="o",
+                ms=3,
+                label=f"Stage {stage}",
+            )
+        ax.set_xscale("log")
+        ax.set_ylim(-0.02, 1.02)
+        ax.set_title(title)
+        ax.set_xlabel(r"$1/d$")
+        ax.set_ylabel("Fraction of agents")
+    axes[0, 1].legend(frameon=False, loc="best")
+    fig.tight_layout()
+    save_figure(
+        fig,
+        "fig4_stress_stages",
+        {
+            "figura": "fig4_stress_stages",
+            "datos_entrada": [str(path.relative_to(ROOT)).replace("\\", "/") for path in fuentes.values()],
+            "motor": ["PFF", "PRU"],
+            "flags": FLAGS_MOTORES,
+            "n_runs": None,
+            "semillas": [],
+            "rho": RHO,
+            "nota": "Fractions are fI, fII and fIII of the official sweep at rho=1.",
+        },
+    )
+
+
 def _figuras_pedidas(opcion: str) -> list[str]:
     if opcion == "todas":
         return ["1", "2", "3", "4"]
@@ -1094,7 +1170,7 @@ def main(argv: list[str] | None = None) -> None:
                 figsize=(TEXT_IN, 8.4),
             )
         else:
-            raise SystemExit("Esta revision dibuja las figuras 1, 2 y 3.")
+            make_stress_stages()
 
 
 if __name__ == "__main__":

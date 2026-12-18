@@ -1,20 +1,22 @@
-"""Paper figures for the PRU-A* evacuation model (Physica A / elsarticle).
+"""Paper figures for the PRU evacuation model (Physica A, two-column).
 
-Reads the real simulation classes. Does not modify any simulation module.
+Does not modify the motors. Figures land in figures/paper/.
 
-Outputs (figures/out/):
-  model_overview.pdf / .png
-  model_overview_info.txt
-  occupation_classroom.pdf / .png
-  occupation_aircraft.pdf / .png
-  occupation_classroom.npz
-  occupation_aircraft.npz
+  fig1_model_overview
+  fig2_occupancy_classroom
+  fig3_occupancy_airplane
+  fig4_stress_stages
 """
 
 from __future__ import annotations
 
+import argparse
+import csv
+import json
 import random
+import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -33,70 +35,132 @@ from matplotlib.patches import Patch, Rectangle
 
 from escenarios import avion_dos_puertas as aircraft_scenario
 from escenarios import sala_de_clases as classroom_scenario
-from experimento.barrido_pff import (
-    _generar_posiciones_iniciales as posiciones_pff,
-)
-from experimento.barrido_propuesta1 import (
-    D_INV_VALS,
-    SEED_BASE,
-    _generar_posiciones_iniciales as posiciones_pru,
-)
+from experimento.barrido_pff import _generar_posiciones_iniciales
+from experimento.barrido_pru_fixed import semilla_de
+from experimento.config import MAX_PASOS, RHO, SEED_BASE
 from experimento.metricas import _desv_estandar_poblacional
 from simulacion.agent_extendido import AgentExtendido, mover_agentes_con_conflictos
 from simulacion.agentes import Agente, mover_agentes
 from simulacion.grilla.floor_field import Floor_field
 from simulacion.nodos.path_selector import PathSelector
 
-OUT_DIR = ROOT / "figures" / "out"
+PAPER_DIR = ROOT / "figures" / "paper"
+# [CAMBIO] antes: figures/out y N_RUNS = 100 fijo -> ahora: figures/paper y n por --n (default 20)
+OUT_DIR = PAPER_DIR
+DEFAULT_N = 20
 
-# Reference cell of the published sweep: rho = 1 (plot_pizarra_abcd.RHO_REF)
-# and the middle 1/d of D_INV_VALS (index len//2), which is log10(1/d) = -1.4
-# in tabla_comparacion_pff_pru_fixed.csv.
-RHO = 1.0
-N_RUNS = 100
-MAX_PASOS = 500
-AGENT_START = (10, 2)  # behind desk (9, 2), far from the left-wall doors
+# Physica A published width: one column 90 mm, full text 190 mm.
+COLUMN_IN = 90.0 / 25.4
+TEXT_IN = 190.0 / 25.4
+
+# [DUDA] me confirmarán los umbrales. Hoy 1/d vale 1e-3, 1e-2 y 1.
+# U_I = d = 1/(1/d) y U_II = 2*U_I, igual que barrido_pru_fixed (u_i = 1/d_inv).
+PAPER_D_INV = (1e-3, 1e-2, 1.0)
+
+# [DUDA] la figura 4 usa solo rho = config.RHO. El barrido oficial tiene cuatro densidades.
+AGENT_START = (10, 2)  # classroom seat behind desk (9, 2), opposite the doors
 
 SEAT_GRAPH = "#e0e0e0"
 SEAT_EDGE = "#4a4a4a"
-ROUTE_BLUE = "#1f77b4"
-ROUTE_ORANGE = "#ff7f0e"
-AGENT_GREEN = "#2ca02c"
+# Okabe–Ito. [CAMBIO] antes: #1f77b4 / #ff7f0e / #2ca02c -> ahora: paleta apta para daltonismo
+ROUTE_BLUE = "#0072B2"
+ROUTE_ORANGE = "#D55E00"
+AGENT_GREEN = "#0072B2"
+STAGE_COLORS = {"I": "#0072B2", "II": "#E69F00", "III": "#D55E00"}
+
+PROCEDENCIA_COLUMNAS = (
+    "motor",
+    "ramirez2021",
+    "pru_fixed",
+    "reglas_etapa_en_pru",
+    "semilla_base",
+    "commit",
+    "fecha",
+)
+
+FLAGS_MOTORES = {
+    "pff": {"ramirez2021": True},
+    "pru": {"pru_fixed": True, "reglas_etapa_en_pru": True},
+}
 
 
-def _paper_thresholds() -> tuple[float, float, float]:
-    d_inv_vals = sorted(float(v) for v in D_INV_VALS)
-    d_inv = d_inv_vals[len(d_inv_vals) // 2]
-    return d_inv, 1.0 / d_inv, 2.0 / d_inv
+def umbrales_de(d_inv: float) -> tuple[float, float]:
+    """U_I = d and U_II = 2d, with d = 1/(1/d)."""
+    u_i = 1.0 / float(d_inv)
+    return u_i, 2.0 * u_i
 
 
 def _seed(run_index: int, d_inv: float) -> int:
-    """Same formula as experimento/barrido_propuesta1.py and barrido_pff.py."""
-    return SEED_BASE + run_index + int(1_000_000 * RHO) + int(10_000 * float(d_inv))
+    # [CAMBIO] antes: la fórmula estaba copiada aquí -> ahora: semilla_de del barrido oficial
+    return semilla_de(RHO, float(d_inv), run_index)
+
+
+def _commit() -> str:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"No pude leer el commit de git: {exc}") from exc
+    return out.stdout.strip()
+
+
+def exigir_procedencia(path: Path) -> None:
+    """Aborta si el dato no trae procedencia o vive en _obsoleto_pre_reglas."""
+    texto = path.as_posix()
+    if "_obsoleto_pre_reglas" in texto:
+        raise SystemExit(
+            f"No dibujo la figura: {path} está en _obsoleto_pre_reglas "
+            "(datos anteriores a la regla de etapa)."
+        )
+    if not path.is_file():
+        raise SystemExit(f"No dibujo la figura: no existe {path}.")
+    with path.open(encoding="utf-8", newline="") as handle:
+        header = handle.readline()
+    columnas = [c.strip() for c in header.strip().split(",")]
+    faltan = [c for c in PROCEDENCIA_COLUMNAS if c not in columnas]
+    if faltan:
+        raise SystemExit(
+            f"No dibujo la figura: {path.name} no trae procedencia. "
+            f"Faltan {', '.join(faltan)}."
+        )
 
 
 def apply_style() -> None:
     plt.rcParams.update(
         {
             "font.family": "DejaVu Sans",
-            "font.size": 11,
-            "axes.labelsize": 12,
-            "xtick.labelsize": 11,
-            "ytick.labelsize": 11,
-            "legend.fontsize": 11,
-            "axes.linewidth": 0.8,
+            "font.size": 8,
+            "axes.labelsize": 8,
+            "axes.titlesize": 8,
+            "xtick.labelsize": 7,
+            "ytick.labelsize": 7,
+            "legend.fontsize": 7,
+            "axes.linewidth": 0.6,
             "pdf.fonttype": 42,
             "ps.fonttype": 42,
-            "savefig.dpi": 200,
+            "savefig.dpi": 300,
         }
     )
 
 
-def save_figure(fig: plt.Figure, stem: str) -> None:
+def save_figure(fig: plt.Figure, stem: str, procedencia: dict) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT_DIR / f"{stem}.pdf", format="pdf", bbox_inches="tight", pad_inches=0.06)
-    fig.savefig(OUT_DIR / f"{stem}.png", format="png", dpi=200, bbox_inches="tight", pad_inches=0.06)
+    fig.savefig(OUT_DIR / f"{stem}.pdf", format="pdf", bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(OUT_DIR / f"{stem}.png", format="png", dpi=300, bbox_inches="tight", pad_inches=0.04)
     plt.close(fig)
+    payload = dict(procedencia)
+    payload["commit"] = _commit()
+    payload["fecha"] = datetime.now().isoformat(timespec="seconds")
+    (OUT_DIR / f"{stem}.json").write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    print("wrote", OUT_DIR / f"{stem}.pdf", flush=True)
 
 
 def wall_cells(width: int, height: int, puertas: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -140,7 +204,7 @@ def draw_cells(
         )
 
 
-def draw_doors(ax: plt.Axes, puertas, size: float) -> None:
+def draw_doors(ax: plt.Axes, puertas, size: float, color: str = "red") -> None:
     if not puertas:
         return
     xs, ys = zip(*puertas)
@@ -149,9 +213,9 @@ def draw_doors(ax: plt.Axes, puertas, size: float) -> None:
         ys,
         marker="*",
         s=size,
-        c="red",
-        edgecolors="black",
-        linewidths=0.6,
+        c=color,
+        edgecolors="white",
+        linewidths=0.4,
         zorder=6,
     )
 
@@ -174,7 +238,7 @@ def style_map_axes(ax: plt.Axes, width: int, height: int, panel: str) -> None:
         transform=ax.transAxes,
         ha="left",
         va="top",
-        fontsize=12,
+        fontsize=8,
         fontweight="bold",
         color="black",
         zorder=8,
@@ -257,7 +321,7 @@ def draw_navigation_graph(
         linewidths=0,
         zorder=3,
     )
-    draw_doors(ax, ff.puertas, star_size)
+    draw_doors(ax, ff.puertas, star_size, color="#000000")
     style_map_axes(ax, ff.width, ff.height, panel)
 
     n_nodes = selector.grafo.number_of_nodes()
@@ -348,6 +412,7 @@ def build_classroom_routes(ff: Floor_field, selector: PathSelector):
     AgentExtendido.instances = []
     AgentExtendido.history = []
     AgentExtendido.ruta_log = []
+    # [CAMBIO] antes: AgentExtendido sin pru_fixed -> ahora: pru_fixed=True y reglas_etapa_en_pru=True
     agent = AgentExtendido(
         agent_type="rapido",
         floor_field=ff,
@@ -356,6 +421,8 @@ def build_classroom_routes(ff: Floor_field, selector: PathSelector):
         y=AGENT_START[1],
         U_I=10,
         U_II=20,
+        pru_fixed=True,
+        reglas_etapa_en_pru=True,
     )
     goal = agent._encontrar_puerta_mas_cercana()
     paths = selector.find_progressive_paths(AGENT_START, goal, num_paths=agent.k_paths_max)
@@ -388,7 +455,7 @@ def draw_route_panel(
         shifted = offset_polyline(paths[index], offsets[index])
         ax.plot(shifted[:, 0], shifted[:, 1], solid_capstyle="round", **style)
 
-    draw_doors(ax, ff.puertas, 160)
+    draw_doors(ax, ff.puertas, 90, color="#000000")
     ax.scatter(
         [start[0]],
         [start[1]],
@@ -415,8 +482,13 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
         aircraft_scenario.puertas,
         aircraft_scenario.obstaculos,
     )
-    classroom_ps = PathSelector(classroom_ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70))
-    aircraft_ps = PathSelector(aircraft_ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70))
+    # [CAMBIO] antes: PathSelector sin pru_fixed -> ahora: pru_fixed=True (el grafo no cambia; el ruido de ruta sí)
+    classroom_ps = PathSelector(
+        classroom_ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70), pru_fixed=True
+    )
+    aircraft_ps = PathSelector(
+        aircraft_ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70), pru_fixed=True
+    )
 
     phi_values = []
     for ff, ps in ((classroom_ff, classroom_ps), (aircraft_ff, aircraft_ps)):
@@ -428,7 +500,8 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
     _agent, goal, paths, costs = build_classroom_routes(classroom_ff, classroom_ps)
     unique_paths = len({tuple(path) for path in paths})
 
-    fig = plt.figure(figsize=(14.0, 5.35))
+    # [CAMBIO] antes: 14.0 x 5.35 in -> ahora: ancho de texto de Physica A (190 mm)
+    fig = plt.figure(figsize=(TEXT_IN, 3.15))
     grid = fig.add_gridspec(
         1,
         3,
@@ -437,7 +510,7 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
         right=0.90,
         bottom=0.22,
         top=0.90,
-        wspace=0.32,
+        wspace=0.55,
     )
     ax_a = fig.add_subplot(grid[0, 0])
     ax_b = fig.add_subplot(grid[0, 1])
@@ -448,8 +521,8 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
     draw_route_panel(ax_c, classroom_ff, paths, AGENT_START)
 
     mappable = plt.cm.ScalarMappable(norm=norm, cmap="viridis")
-    colorbar = fig.colorbar(mappable, ax=[ax_a, ax_b], fraction=0.046, pad=0.03)
-    colorbar.set_label(r"Distance to nearest door, $\phi$")
+    colorbar = fig.colorbar(mappable, ax=[ax_a, ax_b], fraction=0.035, pad=0.08)
+    colorbar.ax.set_title(r"$\phi$", fontsize=8, pad=2)
 
     t3, t5 = unlock["to_3"], unlock["to_5"]
     handles = [
@@ -485,8 +558,8 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
             [0],
             marker="*",
             color="none",
-            markerfacecolor="red",
-            markeredgecolor="black",
+            markerfacecolor="black",
+            markeredgecolor="white",
             markersize=13,
             label="Door",
         ),
@@ -499,7 +572,28 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
         ncol=3,
         frameon=False,
     )
-    save_figure(fig, "model_overview")
+    save_figure(
+        fig,
+        "fig1_model_overview",
+        {
+            "figura": "fig1_model_overview",
+            "datos_entrada": [
+                "escenarios/sala_de_clases.py",
+                "escenarios/avion_dos_puertas.py",
+                "simulacion/nodos/path_selector.py",
+            ],
+            "motor": "PRU",
+            "flags": FLAGS_MOTORES["pru"],
+            "n_runs": None,
+            "semillas": [],
+            "escenarios": {
+                "grafo": ["sala_de_clases", "avion_dos_puertas"],
+                "rutas": "sala_de_clases",
+                "agente": list(AGENT_START),
+            },
+            "nota": "The overview draws the graph and the PRU routes. It does not average evacuations.",
+        },
+    )
 
     class_deg = degree_report(classroom_ps.grafo)
     air_deg = degree_report(aircraft_ps.grafo)
@@ -527,7 +621,6 @@ def make_model_overview(d_inv: float, u_i: float, u_ii: float) -> dict:
         "k_paths_max": int(_agent.k_paths_max),
         "calmness": int(_agent.calmness_threshold),
     }
-    write_overview_info(info)
     return info
 
 
@@ -696,6 +789,9 @@ def run_pru_once(ff: Floor_field, selector: PathSelector, posiciones, u_i: float
             y=y,
             U_I=u_i,
             U_II=u_ii,
+            # [CAMBIO] antes: pru_fixed quedaba en False y la ansiedad se topaba en 100 -> ahora: pru_fixed=True y la regla de etapa explícita
+            pru_fixed=True,
+            reglas_etapa_en_pru=True,
         )
         for x, y in posiciones
     ]
@@ -745,11 +841,14 @@ def run_pru_once(ff: Floor_field, selector: PathSelector, posiciones, u_i: float
     }
 
 
-def ensemble_occupation(scenario, motor: str, d_inv: float, u_i: float, u_ii: float) -> dict:
+def ensemble_occupation(scenario, motor: str, d_inv: float, u_i: float, u_ii: float, n_runs: int) -> dict:
     ff = Floor_field(scenario.width, scenario.height, scenario.puertas, scenario.obstaculos)
     selector = None
     if motor == "pru":
-        selector = PathSelector(ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70))
+        # [CAMBIO] antes: PathSelector sin pru_fixed -> ahora: pru_fixed=True
+        selector = PathSelector(
+            ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70), pru_fixed=True
+        )
     mean = np.zeros((ff.height, ff.width), dtype=np.float64)
     times: list[int] = []
     jump_examples: list[tuple] = []
@@ -757,14 +856,16 @@ def ensemble_occupation(scenario, motor: str, d_inv: float, u_i: float, u_ii: fl
     overlap_steps = 0
     censored = 0
     n_agents = None
-    position_fn = posiciones_pru if motor == "pru" else posiciones_pff
+    semillas: list[int] = []
+    # [CAMBIO] antes: PFF y PRU usaban generadores distintos -> ahora: el de barrido_pff, el mismo del barrido oficial
 
-    for run_index in range(N_RUNS):
+    for run_index in range(n_runs):
         semilla = _seed(run_index, d_inv)
-        rng = random.Random(semilla)
+        semillas.append(semilla)
         random.seed(semilla)
         np.random.seed(semilla)
-        posiciones = position_fn(
+        rng = random.Random(semilla)
+        posiciones = _generar_posiciones_iniciales(
             scenario.width,
             scenario.height,
             list(scenario.obstaculos),
@@ -783,10 +884,10 @@ def ensemble_occupation(scenario, motor: str, d_inv: float, u_i: float, u_ii: fl
         censored += int(bool(result["censored"]))
         if len(jump_examples) < 6:
             jump_examples.extend(result["jumps"][: 6 - len(jump_examples)])
-        if (run_index + 1) % 20 == 0:
-            print(f"  {scenario.__name__} {motor}: {run_index + 1}/{N_RUNS}", flush=True)
+        if (run_index + 1) % max(n_runs // 5, 1) == 0 or run_index + 1 == n_runs:
+            print(f"  {scenario.__name__} {motor} 1/d={d_inv:g}: {run_index + 1}/{n_runs}", flush=True)
 
-    mean /= float(N_RUNS)
+    mean /= float(n_runs)
     t_arr = np.asarray(times, dtype=float)
     return {
         "mean": mean,
@@ -799,6 +900,10 @@ def ensemble_occupation(scenario, motor: str, d_inv: float, u_i: float, u_ii: fl
         "censored": censored,
         "n_agents": n_agents,
         "ff": ff,
+        "semillas": semillas,
+        "d_inv": float(d_inv),
+        "U_I": float(u_i),
+        "U_II": float(u_ii),
     }
 
 
@@ -815,7 +920,8 @@ def draw_occupation(ax: plt.Axes, mean: np.ndarray, ff: Floor_field, panel: str,
     for x, y in ff.puertas:
         if 0 <= y < masked.shape[0] and 0 <= x < masked.shape[1]:
             masked[y, x] = np.ma.masked
-    cmap = plt.cm.inferno.copy()
+    # [CAMBIO] antes: inferno -> ahora: cividis (legible en daltonismo)
+    cmap = plt.cm.cividis.copy()
     cmap.set_bad("white")
     image = ax.imshow(
         masked,
@@ -828,7 +934,7 @@ def draw_occupation(ax: plt.Axes, mean: np.ndarray, ff: Floor_field, panel: str,
         zorder=1,
     )
     draw_cells(ax, seats, "#d9d9d9", "black", 0.45, 2)
-    draw_doors(ax, ff.puertas, star_size)
+    draw_doors(ax, ff.puertas, star_size, color="#000000")
     style_map_axes(ax, ff.width, ff.height, panel)
     return image
 
@@ -848,112 +954,38 @@ def annotate_evacuation_time(ax: plt.Axes, t_mean: float, t_sd: float) -> None:
     )
 
 
-def make_occupation_figure(stem: str, ff: Floor_field, pff: dict, pru: dict, figsize: tuple[float, float], star_size: float) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=figsize)
-    # Leave a clear strip on the right. The colorbar is placed after aspect='equal'
-    # has shrunk the panels, so it sits next to panel (b) instead of on top of it.
-    fig.subplots_adjust(left=0.08, right=0.82, bottom=0.14, top=0.97, wspace=0.32)
-    image = draw_occupation(axes[0], pff["mean"], ff, "(a)", star_size)
-    draw_occupation(axes[1], pru["mean"], ff, "(b)", star_size)
-    annotate_evacuation_time(axes[0], pff["T_mean"], pff["T_sd"])
-    annotate_evacuation_time(axes[1], pru["T_mean"], pru["T_sd"])
-    fig.canvas.draw()
-    panel_box = axes[1].get_position()
-    colorbar_ax = fig.add_axes([panel_box.x1 + 0.045, panel_box.y0, 0.022, panel_box.height])
-    colorbar = fig.colorbar(image, cax=colorbar_ax)
-    colorbar.set_label("Mean occupation probability")
-    handles = [
-        Line2D(
-            [0],
-            [0],
-            marker="*",
-            color="none",
-            markerfacecolor="red",
-            markeredgecolor="black",
-            markersize=12,
-            label="Door",
-        ),
-        Patch(facecolor="#d9d9d9", edgecolor="black", label="Seat"),
-    ]
-    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.42, 0.005), ncol=2, frameon=False)
-    save_figure(fig, stem)
+def _figuras_pedidas(opcion: str) -> list[str]:
+    if opcion == "todas":
+        return ["1", "2", "3", "4"]
+    return [opcion]
 
 
-def save_occupation_npz(stem: str, pff: dict, pru: dict, d_inv: float, u_i: float, u_ii: float) -> None:
-    np.savez(
-        OUT_DIR / f"{stem}.npz",
-        mean_pff=pff["mean"],
-        mean_pru=pru["mean"],
-        T_pff=pff["T"],
-        T_pru=pru["T"],
-        rho=np.array(RHO),
-        d_inv=np.array(d_inv),
-        U_I=np.array(u_i),
-        U_II=np.array(u_ii),
-        n_runs=np.array(N_RUNS),
-        n_agents=np.array(pff["n_agents"]),
-    )
-
-
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global OUT_DIR
+    parser = argparse.ArgumentParser(description="Paper figures with the corrected motors.")
+    parser.add_argument("--fig", default="todas", choices=["1", "2", "3", "4", "todas"])
+    parser.add_argument("--n", type=int, default=DEFAULT_N, help="Runs for figures 2 and 3 (default 20).")
+    parser.add_argument("--humo", action="store_true", help="n=2 and a temporary directory.")
+    args = parser.parse_args(argv)
+    if args.n < 1:
+        raise SystemExit("--n tiene que ser al menos 1.")
+    n_runs = 2 if args.humo else args.n
+    OUT_DIR = PAPER_DIR / "_humo" if args.humo else PAPER_DIR
     apply_style()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    d_inv, u_i, u_ii = _paper_thresholds()
-    print(
-        f"Parameters: rho={RHO}, d_inv={d_inv:.6g}, U_I={u_i:.6g}, U_II={u_ii:.6g}, N_runs={N_RUNS}",
-        flush=True,
-    )
-    info = make_model_overview(d_inv, u_i, u_ii)
-    print(
-        f"Figure 1 routes: start={info['start']} goal={info['goal']} "
-        f"n={info['n_paths']} unique={info['n_unique']} costs={info['costs']}",
-        flush=True,
-    )
-
-    print("Occupation: classroom", flush=True)
-    class_pff = ensemble_occupation(classroom_scenario, "pff", d_inv, u_i, u_ii)
-    class_pru = ensemble_occupation(classroom_scenario, "pru", d_inv, u_i, u_ii)
-    make_occupation_figure(
-        "occupation_classroom",
-        class_pff["ff"],
-        class_pff,
-        class_pru,
-        figsize=(8.4, 4.5),
-        star_size=140,
-    )
-    save_occupation_npz("occupation_classroom", class_pff, class_pru, d_inv, u_i, u_ii)
-
-    print("Occupation: aircraft", flush=True)
-    air_pff = ensemble_occupation(aircraft_scenario, "pff", d_inv, u_i, u_ii)
-    air_pru = ensemble_occupation(aircraft_scenario, "pru", d_inv, u_i, u_ii)
-    make_occupation_figure(
-        "occupation_aircraft",
-        air_pff["ff"],
-        air_pff,
-        air_pru,
-        figsize=(7.4, 9.6),
-        star_size=55,
-    )
-    save_occupation_npz("occupation_aircraft", air_pff, air_pru, d_inv, u_i, u_ii)
-
-    print("--- summary ---", flush=True)
-    for name, pff, pru in (
-        ("classroom", class_pff, class_pru),
-        ("aircraft", air_pff, air_pru),
-    ):
-        print(
-            f"{name}: agents={pff['n_agents']} "
-            f"PFF <T>={pff['T_mean']:.4f} ± {pff['T_sd']:.4f} "
-            f"jumps~{pff['jump_total']} overlap_steps={pff['overlap_steps']} censored={pff['censored']} "
-            f"examples={pff['jump_examples']}",
-            flush=True,
-        )
-        print(
-            f"{name}: PRU <T>={pru['T_mean']:.4f} ± {pru['T_sd']:.4f} "
-            f"jumps={pru['jump_total']} overlap_steps={pru['overlap_steps']} censored={pru['censored']} "
-            f"examples={pru['jump_examples']}",
-            flush=True,
-        )
+    print(f"salida={OUT_DIR} n={n_runs} rho={RHO} SEED_BASE={SEED_BASE}", flush=True)
+    for fig in _figuras_pedidas(args.fig):
+        if fig == "1":
+            d_inv = PAPER_D_INV[1]
+            u_i, u_ii = umbrales_de(d_inv)
+            info = make_model_overview(d_inv, u_i, u_ii)
+            print(
+                f"fig1 classroom routes start={info['start']} goal={info['goal']} "
+                f"n={info['n_paths']} unique={info['n_unique']}",
+                flush=True,
+            )
+        else:
+            raise SystemExit("Esta revision solo dibuja la figura 1.")
 
 
 if __name__ == "__main__":

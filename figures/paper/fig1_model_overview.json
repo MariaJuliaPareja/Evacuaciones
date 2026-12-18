@@ -1,0 +1,29 @@
+{
+  "figura": "fig1_model_overview",
+  "datos_entrada": [
+    "escenarios/sala_de_clases.py",
+    "escenarios/avion_dos_puertas.py",
+    "simulacion/nodos/path_selector.py"
+  ],
+  "motor": "PRU",
+  "flags": {
+    "pru_fixed": true,
+    "reglas_etapa_en_pru": true
+  },
+  "n_runs": null,
+  "semillas": [],
+  "escenarios": {
+    "grafo": [
+      "sala_de_clases",
+      "avion_dos_puertas"
+    ],
+    "rutas": "sala_de_clases",
+    "agente": [
+      10,
+      2
+    ]
+  },
+  "nota": "The overview draws the graph and the PRU routes. It does not average evacuations.",
+  "commit": "b834c2e",
+  "fecha": "2026-12-18T13:18:37"
+}

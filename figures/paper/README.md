@@ -20,3 +20,12 @@ Smoke of every figure:
 ```text
 python -m figures.make_paper_figures --fig todas --humo
 ```
+
+Draft figures A, B, C and Fig. 2 use `N_RUNS` from `experimento/config.py` (100, not the 200 written in the draft). `--humo` writes `figures/paper/_humo/` with n=2. Stage colors: I green, II yellow, III vermillion.
+
+| figure | script | data | command |
+| --- | --- | --- | --- |
+| fig2_snapshots | figures/make_fig2_snapshots.py | live runs, frozen stress s=0, 11, 21, U_I=10, U_II=20, rho=0.5, t=15 | `python -m figures.make_fig2_snapshots --humo` |
+| figA_frozen_rho | figures/make_figA_frozen_rho.py | live runs on RHO_VALS, frozen stages, classroom and aircraft | `python -m figures.make_figA_frozen_rho --humo` |
+| figB_exit_ecdf / figB_exit_hist | figures/make_figB_exit.py | T_i/L_i from live runs, three values of 1/d, all RHO_VALS | `python -m figures.make_figB_exit --humo` |
+| figC_vs_d | figures/make_figC_vs_d.py | live runs on D_INV_VALS, dynamic stress, rho=1, one figure per geometry | `python -m figures.make_figC_vs_d --humo` |

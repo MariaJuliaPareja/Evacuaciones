@@ -1,6 +1,6 @@
-"""Greedy de 4 vecinos y A* sin desbloqueo, pru_fixed=True.
+"""PRU sin path_selector (regla de 8 vecinos) y A* sin desbloqueo, pru_fixed=True.
 # [CAMBIO] AgenteGreedy8 retirado: usaba la regla antigua
-# [CAMBIO] antes: el barrido ofrecía greedy8 -> ahora: solo greedy4 y astar
+# [CAMBIO] antes: el método se llamaba greedy4 -> ahora: greedy_regla, porque ya no mira 4 vecinos
 
 Same seeds as experimento/barrido_pru_fixed.py. Does not modify the motors
 and does not overwrite the existing PFF or PRU tables. Those two methods are
@@ -79,7 +79,8 @@ def simular(esc, rho: float, d_inv: float, semilla: int, method: str) -> list[di
     if method == "astar":
         selector = PathSelector(ff, umbral_recalculo=0.6, anxiety_thresholds=(30, 70), pru_fixed=True)
         k_paths = 1
-    elif method != "greedy4":
+    elif method != "greedy_regla":
+        # [CAMBIO] antes: el nombre era greedy4 -> ahora: greedy_regla. Sigue sin path_selector; la regla de etapa usa 8 vecinos
         raise ValueError(method)
     AgentExtendido.instances = []
     AgentExtendido.history = []
@@ -189,9 +190,9 @@ def _leer(path: Path) -> list[dict]:
 def combinar() -> None:
     filas = []
     for scenario in ("sala_de_clases", "avion_dos_puertas"):
-        # [CAMBIO] antes: combinar leía el parcial de greedy8 -> ahora: ese método no entra en la tabla
+        # [CAMBIO] antes: la clave y el CSV se llamaban greedy4 -> ahora: greedy_regla
         fuentes = {
-            "greedy4": destino_parcial(scenario, "greedy4"),
+            "greedy_regla": destino_parcial(scenario, "greedy_regla"),
             "astar": destino_parcial(scenario, "astar"),
             "pru": ROOT / f"tabla_{scenario}_pru_fixed.csv",
             "pff": ROOT / f"tabla_{scenario}_pff_ramirez2021_seeded.csv",
@@ -222,7 +223,7 @@ def combinar() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--scenario", choices=["sala_de_clases", "avion_dos_puertas"])
-    parser.add_argument("--method", choices=["greedy4", "astar"])
+    parser.add_argument("--method", choices=["greedy_regla", "astar"])
     parser.add_argument("--n_sims", type=int, default=N_SIMS)
     parser.add_argument("--combine", action="store_true")
     args = parser.parse_args()

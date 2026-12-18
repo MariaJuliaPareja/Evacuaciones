@@ -4,7 +4,18 @@ from __future__ import annotations
 
 
 def registro_vacio() -> dict:
-    return {"conflictos": 0, "apuestas": 0, "victorias": 0}
+    # [CAMBIO] antes: solo conflictos, apuestas y victorias -> ahora: también pérdidas, sin participar en la decisión
+    vacio = {"I": 0, "II": 0, "III": 0}
+    return {
+        "conflictos": 0,
+        "apuestas": 0,
+        "victorias": 0,
+        "perdidas": 0,
+        "apuestas_etapa": dict(vacio),
+        "victorias_etapa": dict(vacio),
+        "perdidas_etapa": dict(vacio),
+        "conflictos_etapa": dict(vacio),
+    }
 
 
 def etapa_de(valor: float, u_i: float, u_ii: float) -> str:
@@ -25,12 +36,17 @@ def anotar(registro: dict | None, participantes, ganador, estres_de) -> None:
         return
     registro["conflictos"] += 1
     registro["apuestas"] += len(participantes)
+    # [CAMBIO] antes: el perdedor no se anotaba -> ahora: cada participante que no gana suma en perdidas y perdidas_etapa
+    por_etapa = registro.setdefault("apuestas_etapa", {"I": 0, "II": 0, "III": 0})
+    por_p = registro.setdefault("perdidas_etapa", {"I": 0, "II": 0, "III": 0})
     etapas = []
     for agente in participantes:
         etapa = etapa_de(estres_de(agente), agente.U_I, agente.U_II)
         etapas.append(etapa)
-        por_etapa = registro.setdefault("apuestas_etapa", {"I": 0, "II": 0, "III": 0})
         por_etapa[etapa] += 1
+        if ganador is None or agente is not ganador:
+            registro["perdidas"] = registro.get("perdidas", 0) + 1
+            por_p[etapa] += 1
     if ganador is not None:
         etapa_g = etapa_de(estres_de(ganador), ganador.U_I, ganador.U_II)
         registro["victorias"] += 1

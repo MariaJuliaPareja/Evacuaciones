@@ -52,10 +52,83 @@ def test_misma_semilla_con_y_sin_contador():
     assert sum(contador.pasos_con_ruta.values()) > 0
     for etapa in (1, 2, 3):
         assert (
-            contador.conservada[etapa] + contador.reemplazada[etapa]
+            contador.conservada[etapa]
+            + contador.reemplazada[etapa]
+            + contador.ruta_quedarse[etapa]
             == contador.pasos_con_ruta[etapa]
         )
+        assert (
+            contador.se_movio[etapa] + contador.se_quedo_por_regla[etapa]
+            == contador.ruta_quedarse[etapa]
+        )
         assert sum(contador.causas[etapa].values()) == contador.reemplazada[etapa]
+
+
+def test_ruta_quedarse_no_consume_azar():
+    """La celda de ruta igual a la posición no llama a random al anotarse."""
+    import random
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    valores = np.full((5, 5), 500.0)
+    for y in range(1, 4):
+        for x in range(1, 4):
+            valores[y, x] = float(x)
+    campo = SimpleNamespace(valores=valores, height=5, width=5, puertas=[(0, 2)])
+    selector = SimpleNamespace(calculate_unlocked_paths=lambda **_k: 1)
+    ocupadas = {
+        (2, 2): 1,
+        (1, 1): 1,
+        (1, 3): 1,
+        (2, 1): 1,
+        (2, 3): 1,
+        (3, 1): 1,
+        (3, 2): 1,
+        (3, 3): 1,
+    }
+
+    def proponer(contar, ansiedad):
+        AgentExtendido.instances = []
+        agente = AgentExtendido(
+            "rapido", campo, selector, 2, 2, U_I=10, U_II=20,
+            pru_fixed=True, contar_reemplazos=contar,
+        )
+        agente.elegir_ruta = lambda *_a, **_k: None
+        agente.current_path = [(2, 2), (2, 2)]
+        agente.ansiedad = ansiedad
+        return agente.proponer_movimiento((0, 2), ocupadas), agente.reemplazos
+
+    for ansiedad, etapa in ((0, 1), (25, 3)):
+        random.seed(11)
+        estado = random.getstate()
+        destino_con, contador = proponer(True, ansiedad)
+        despues_con = random.getstate()
+        random.setstate(estado)
+        destino_sin, _vacio = proponer(False, ansiedad)
+        despues_sin = random.getstate()
+        assert destino_con == destino_sin == (1, 2)
+        assert despues_con == despues_sin == estado
+        assert contador.ruta_quedarse[etapa] == 1
+        assert contador.se_movio[etapa] == 1
+        assert contador.se_quedo_por_regla[etapa] == 0
+        assert contador.conservada[etapa] == 0
+        assert contador.reemplazada[etapa] == 0
+
+    rodeado = dict(ocupadas)
+    rodeado[(1, 2)] = 1
+    AgentExtendido.instances = []
+    quieto = AgentExtendido(
+        "rapido", campo, selector, 2, 2, U_I=10, U_II=20,
+        pru_fixed=True, contar_reemplazos=True,
+    )
+    quieto.elegir_ruta = lambda *_a, **_k: None
+    quieto.current_path = [(2, 2), (2, 2)]
+    quieto.ansiedad = 0
+    assert quieto.proponer_movimiento((0, 2), rodeado) == (2, 2)
+    assert quieto.reemplazos.ruta_quedarse[1] == 1
+    assert quieto.reemplazos.se_quedo_por_regla[1] == 1
+    assert quieto.reemplazos.se_movio[1] == 0
 
 
 def test_flag_false_vuelve_a_pisar_la_celda_de_la_ruta():

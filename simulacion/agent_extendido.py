@@ -36,6 +36,10 @@ class ContadorReemplazos:
         self.pasos_con_ruta = {1: 0, 2: 0, 3: 0}
         self.conservada = {1: 0, 2: 0, 3: 0}
         self.reemplazada = {1: 0, 2: 0, 3: 0}
+        # [CAMBIO] antes: la celda de ruta igual a la posición se contaba como conservada -> ahora: ruta_quedarse, ni conservada ni reemplazada
+        self.ruta_quedarse = {1: 0, 2: 0, 3: 0}
+        self.se_movio = {1: 0, 2: 0, 3: 0}
+        self.se_quedo_por_regla = {1: 0, 2: 0, 3: 0}
         self.causas = {etapa: {causa: 0 for causa in self.CAUSAS} for etapa in (1, 2, 3)}
 
     def anotar(self, etapa: int, causa: Optional[str]) -> None:
@@ -46,11 +50,26 @@ class ContadorReemplazos:
         self.reemplazada[etapa] += 1
         self.causas[etapa][causa] += 1
 
+    def anotar_quedarse(self, etapa: int, resolucion: str) -> None:
+        """La ruta pedía la celda actual. No llama a random."""
+        # [CAMBIO] antes: no había resolución de ese caso -> ahora: se_movio o se_quedo_por_regla, solo con enteros
+        if resolucion not in ("se_movio", "se_quedo_por_regla"):
+            raise ValueError(resolucion)
+        self.pasos_con_ruta[etapa] += 1
+        self.ruta_quedarse[etapa] += 1
+        if resolucion == "se_movio":
+            self.se_movio[etapa] += 1
+        else:
+            self.se_quedo_por_regla[etapa] += 1
+
     def sumar(self, otro: "ContadorReemplazos") -> None:
         for etapa in (1, 2, 3):
             self.pasos_con_ruta[etapa] += otro.pasos_con_ruta[etapa]
             self.conservada[etapa] += otro.conservada[etapa]
             self.reemplazada[etapa] += otro.reemplazada[etapa]
+            self.ruta_quedarse[etapa] += otro.ruta_quedarse[etapa]
+            self.se_movio[etapa] += otro.se_movio[etapa]
+            self.se_quedo_por_regla[etapa] += otro.se_quedo_por_regla[etapa]
             for causa in self.CAUSAS:
                 self.causas[etapa][causa] += otro.causas[etapa][causa]
 
@@ -375,7 +394,12 @@ class AgentExtendido:
         if siguiente is not None:
             celda = (int(siguiente[0]), int(siguiente[1]))
             if celda == (x, y):
-                return proponer_destino(phi, ocupadas, x, y, etapa)
+                destino = proponer_destino(phi, ocupadas, x, y, etapa)
+                if self.contar_reemplazos:
+                    # [CAMBIO] antes: este caso no se anotaba -> ahora: ruta_quedarse y se_movio / se_quedo_por_regla, sin llamar a random
+                    resolucion = "se_movio" if destino != (x, y) else "se_quedo_por_regla"
+                    self.reemplazos.anotar_quedarse(etapa, resolucion)
+                return destino
             opciones = candidatas(phi, ocupadas, x, y, etapa)
             aceptada = celda in opciones
             if self.contar_reemplazos:

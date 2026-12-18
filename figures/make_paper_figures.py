@@ -954,6 +954,99 @@ def annotate_evacuation_time(ax: plt.Axes, t_mean: float, t_sd: float) -> None:
     )
 
 
+def _titulo_umbral(d_inv: float) -> str:
+    u_i, u_ii = umbrales_de(d_inv)
+    return rf"$1/d = {d_inv:g}$" + "\n" + rf"$U_I = {u_i:g}$, $U_{{II}} = {u_ii:g}$"
+
+
+def make_occupancy_grid(scenario, stem: str, n_runs: int, star_size: float, figsize: tuple[float, float]) -> None:
+    """Rows are PFF and PRU. Columns are the three stress thresholds."""
+    panels = []
+    image = None
+    ff = None
+    for row, motor in enumerate(("pff", "pru")):
+        for d_inv in PAPER_D_INV:
+            u_i, u_ii = umbrales_de(d_inv)
+            print(f"{stem} {motor} 1/d={d_inv:g}", flush=True)
+            result = ensemble_occupation(scenario, motor, d_inv, u_i, u_ii, n_runs)
+            panels.append(result)
+            ff = result["ff"]
+    fig, axes = plt.subplots(2, 3, figsize=figsize, squeeze=False)
+    letters = "abcdef"
+    for index, ax in enumerate(axes.ravel()):
+        result = panels[index]
+        image = draw_occupation(ax, result["mean"], ff, f"({letters[index]})", star_size)
+        ax.text(
+            0.5,
+            0.02,
+            rf"$\langle T\rangle = {result['T_mean']:.0f} \pm {result['T_sd']:.0f}$",
+            transform=ax.transAxes,
+            ha="center",
+            va="bottom",
+            fontsize=6,
+            color="black",
+            zorder=9,
+            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85),
+        )
+        if index >= 3:
+            ax.set_title("")
+        else:
+            ax.set_title(_titulo_umbral(result["d_inv"]))
+        if index % 3:
+            ax.set_ylabel("")
+        if index < 3:
+            ax.set_xlabel("")
+    axes[0, 0].annotate(
+        "PFF",
+        xy=(-0.55, 0.5),
+        xycoords="axes fraction",
+        rotation=90,
+        ha="center",
+        va="center",
+        fontsize=8,
+    )
+    axes[1, 0].annotate(
+        "PRU",
+        xy=(-0.55, 0.5),
+        xycoords="axes fraction",
+        rotation=90,
+        ha="center",
+        va="center",
+        fontsize=8,
+    )
+    fig.subplots_adjust(left=0.10, right=0.86, bottom=0.12, top=0.88, wspace=0.28, hspace=0.28)
+    fig.canvas.draw()
+    top_box = axes[0, 2].get_position()
+    bottom_box = axes[1, 2].get_position()
+    colorbar_ax = fig.add_axes([0.88, bottom_box.y0, 0.018, top_box.y1 - bottom_box.y0])
+    colorbar = fig.colorbar(image, cax=colorbar_ax)
+    colorbar.set_label("Mean occupation")
+    handles = [
+        Line2D([0], [0], marker="*", color="none", markerfacecolor="black", markeredgecolor="white", markersize=8, label="Door"),
+        Patch(facecolor="#d9d9d9", edgecolor="black", label="Seat"),
+    ]
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.48, 0.005), ncol=2, frameon=False)
+    semillas = [s for panel in panels for s in panel["semillas"]]
+    save_figure(
+        fig,
+        stem,
+        {
+            "figura": stem,
+            "datos_entrada": [f"escenarios/{scenario.__name__}.py"],
+            "motor": ["PFF", "PRU"],
+            "flags": FLAGS_MOTORES,
+            "n_runs": n_runs,
+            "semillas": semillas,
+            "semilla_base": SEED_BASE,
+            "rho": RHO,
+            "d_inv": list(PAPER_D_INV),
+            "umbrales": [
+                {"d_inv": d, "U_I": umbrales_de(d)[0], "U_II": umbrales_de(d)[1]} for d in PAPER_D_INV
+            ],
+        },
+    )
+
+
 def _figuras_pedidas(opcion: str) -> list[str]:
     if opcion == "todas":
         return ["1", "2", "3", "4"]
@@ -984,8 +1077,16 @@ def main(argv: list[str] | None = None) -> None:
                 f"n={info['n_paths']} unique={info['n_unique']}",
                 flush=True,
             )
+        elif fig == "2":
+            make_occupancy_grid(
+                classroom_scenario,
+                "fig2_occupancy_classroom",
+                n_runs,
+                star_size=55,
+                figsize=(TEXT_IN, 4.8),
+            )
         else:
-            raise SystemExit("Esta revision solo dibuja la figura 1.")
+            raise SystemExit("Esta revision dibuja las figuras 1 y 2.")
 
 
 if __name__ == "__main__":

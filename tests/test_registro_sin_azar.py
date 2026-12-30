@@ -51,6 +51,21 @@ def test_pru_con_y_sin_registro_deja_la_misma_trayectoria():
     assert _mismo_numpy(estado_np, estado_np2)
 
 
+def test_pru_aula_rho1_anota_colisiones():
+    """Fig. C panel (b): en el aula llena, PRU tiene que anotar los mismos contadores que PFF."""
+    esc = cargar_escenario("sala_de_clases")
+    corrida = correr(
+        esc, "pru", 1.0, 1.0, 2.0, 12345, frozen=False, stress0=0, hasta=25, registrar=True
+    )
+    registro = corrida["registro"]
+    assert registro is not None
+    for clave in ("conflictos", "apuestas", "victorias", "perdidas"):
+        assert registro[clave] > 0, clave
+    assert sum(registro["apuestas_etapa"].values()) > 0
+    assert registro["apuestas"] == sum(registro["apuestas_etapa"].values())
+    assert registro["perdidas"] == registro["apuestas"] - registro["victorias"]
+
+
 def test_perdidas_suman_apuestas_menos_victorias():
     esc = cargar_escenario("sala_de_clases")
     corrida = correr(esc, "pff", 0.5, 10, 20, 12345, frozen=True, stress0=0, hasta=20, registrar=True)

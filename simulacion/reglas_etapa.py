@@ -45,9 +45,6 @@ def _vecinos(phi, x: int, y: int) -> list[tuple[int, int, float]]:
 
 def candidatas(phi, ocupadas, x: int, y: int, etapa: int) -> list[tuple[int, int]]:
     """Celdas a las que la etapa puede moverse. Vacío significa quedarse.
-
-    # [DUDA] (a) etapa II: al azar entre las libres con φ <= φ actual, no la de menor φ.
-    # [DUDA] (b) etapa III: mínimo de φ entre las libres, aunque suba; no un salto aleatorio.
     """
     if etapa not in (1, 2, 3):
         raise ValueError(f"etapa debe ser 1, 2 o 3, no {etapa}")
@@ -55,7 +52,6 @@ def candidatas(phi, ocupadas, x: int, y: int, etapa: int) -> list[tuple[int, int
     actual = float(phi[y, x])
     vecinos = _vecinos(phi, x, y)
     if etapa == 1:
-        # [AUDITORÍA REGLAS PFF] CORREGIDO — regla 1: solo el mínimo absoluto, ocupadas incluidas
         if not vecinos:
             return []
         minimo = min(valor for _, _, valor in vecinos)
@@ -67,7 +63,6 @@ def candidatas(phi, ocupadas, x: int, y: int, etapa: int) -> list[tuple[int, int
             if valor == minimo and (nx, ny) not in ocupadas
         ]
     if etapa == 2:
-        # [AUDITORÍA REGLAS PFF] CORREGIDO — regla 2: libre y φ <= actual
         return [
             (nx, ny)
             for nx, ny, valor in vecinos
@@ -77,7 +72,6 @@ def candidatas(phi, ocupadas, x: int, y: int, etapa: int) -> list[tuple[int, int
     if not libres:
         return []
     minimo = min(valor for _, _, valor in libres)
-    # [AUDITORÍA REGLAS PFF] CORREGIDO — regla 3: mínimo entre libres, aunque sea mayor que φ actual
     return [(nx, ny) for nx, ny, valor in libres if valor == minimo]
 
 
@@ -92,9 +86,6 @@ _ORDEN_CAUSAS = (
 
 def causas_aplicables(phi, ocupadas, x: int, y: int, etapa: int, celda) -> tuple[str, ...]:
     """Todas las causas que aplican, en el orden de clasificar_rechazo. Sin azar.
-
-    # [DUDA] la primera es la causa exclusiva del porcentaje. Las demás solo entran en la tabla de combinaciones.
-    # [DUDA] una celda con φ >= 500 o fuera del mapa es no_vecina y no se evalúa φ.
     """
     sx, sy = int(celda[0]), int(celda[1])
     height, width = phi.shape
@@ -135,10 +126,6 @@ def clasificar_rechazo(phi, ocupadas, x: int, y: int, etapa: int, celda) -> str:
     """Causa exclusiva. No usa el azar.
 
     # [CAMBIO] antes: el orden estaba escrito en esta función -> ahora: devuelve la primera de causas_aplicables
-    # [DUDA] una celda puede caer en varias causas. El porcentaje usa solo la primera, en este orden:
-    # no_vecina, ocupada, subiria, no_minimo_absoluto, no_minimo_libre.
-    # [DUDA] la etapa I también rechaza una libre que no es el mínimo absoluto, aunque φ baje o se quede igual.
-    # Esa causa no estaba en la lista pedida; se anota como no_minimo_absoluto para que el desglose sume.
     """
     return causas_aplicables(phi, ocupadas, x, y, etapa, celda)[0]
 

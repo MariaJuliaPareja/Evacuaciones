@@ -120,7 +120,8 @@ def correr(
             for agente in agentes:
                 if agente.activo:
                     agente._current_simulation_step = steps
-            mover_agentes_con_conflictos(agentes, registro)
+            # [CAMBIO] antes: el registro iba en el 2º argumento (goals) y anotar no lo veía -> ahora: registro=registro, sin tocar el azar
+            mover_agentes_con_conflictos(agentes, registro=registro)
         steps += 1
         for i, agente in enumerate(agentes):
             if salidas[i] is None and not agente.activo:

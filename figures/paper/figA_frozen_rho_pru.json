@@ -1,0 +1,31 @@
+{
+  "figura": "figA_frozen_rho_pru",
+  "datos_entrada": [
+    "escenarios/sala_de_clases.py",
+    "escenarios/avion_dos_puertas.py"
+  ],
+  "motor": "PRU",
+  "flags": {
+    "frozen_stress": true,
+    "ramirez2021": false,
+    "pru_fixed": true,
+    "reglas_etapa_en_pru": true
+  },
+  "n_runs": 200,
+  "semillas": "SEED_BASE + i + int(1e6*rho)",
+  "rho": [
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "U_I": 10.0,
+  "U_II": 20.0,
+  "stress": {
+    "I": 0,
+    "II": 11,
+    "III": 21
+  },
+  "commit": "513801f",
+  "fecha": "2026-12-30T15:23:02"
+}

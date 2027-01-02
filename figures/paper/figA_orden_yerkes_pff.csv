@@ -1,0 +1,3 @@
+escenario,cumple_yerkes_dodson,rho_min,rho_max,rhos,orden,motor,ramirez2021,pru_fixed,reglas_etapa_en_pru,semilla_base,n_runs,commit,fecha
+sala_de_clases,0,,,,no,PFF,True,n/a,n/a,12345,200,513801f,2026-12-30T14:02:23
+avion_dos_puertas,0,,,,no,PFF,True,n/a,n/a,12345,200,513801f,2026-12-30T14:02:23

@@ -1,6 +1,8 @@
 """Fig. B: distribución de T_i / L_i. Estrés dinámico, no congelado.
 
-# [DUDA] L_i del PFF es φ en la celda inicial. L_i del PRU es el coste de la ruta 1 (A*) hasta la puerta más cercana.
+# [CAMBIO] L_i ahora es el número mínimo de pasos (8 vecinos, diagonal = 1) de la celda inicial a la puerta más cercana.
+# Antes era el coste del floor field (PFF) o de la ruta A* (PRU), con la diagonal en 1.5, y salían T_i/L_i < 1.
+# El coste antiguo se guarda aparte como L_costo_ff.
 # [DUDA] la figura usa tres 1/d de D_INV_VALS (el menor, el del medio y 1), no los 16, para no lanzar el barrido completo.
 """
 
@@ -22,7 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from experimento.config import D_INV_VALS, N_RUNS, RHO_VALS
-from figures.corrida_papel import cargar_escenario, correr, largo_li, semilla_rho
+from figures.corrida_papel import cargar_escenario, correr, distancias_en_pasos, largo_li, largo_pasos, semilla_rho
 from figures.paper_estilo import PAPER_DIR, TEXT_IN, aplicar_estilo, escribir_csv, guardar_figura
 
 ESCENARIOS = ("sala_de_clases", "avion_dos_puertas")
@@ -39,6 +41,7 @@ def _muestras(motor: str, n_runs: int) -> list[dict]:
     filas = []
     for nombre in ESCENARIOS:
         esc = cargar_escenario(nombre)
+        dist_pasos = None
         for rho in RHO_VALS:
             for d_inv in _d_invs():
                 u_i = 1.0 / float(d_inv)
@@ -46,10 +49,13 @@ def _muestras(motor: str, n_runs: int) -> list[dict]:
                 for i in range(n_runs):
                     semilla = semilla_rho(float(rho), i, float(d_inv))
                     corrida = correr(esc, motor, float(rho), u_i, u_ii, semilla, frozen=False, stress0=0)
+                    if dist_pasos is None:
+                        dist_pasos = distancias_en_pasos(corrida["ff"])
                     for inicio, t_salida in zip(corrida["inicios"], corrida["t_salida"]):
                         if t_salida is None:
                             continue
-                        largo = largo_li(corrida["ff"], inicio, motor)
+                        largo = largo_pasos(dist_pasos, inicio)
+                        costo = largo_li(corrida["ff"], inicio, motor)
                         if not np.isfinite(largo) or largo <= 0:
                             continue
                         filas.append(
@@ -62,6 +68,7 @@ def _muestras(motor: str, n_runs: int) -> list[dict]:
                                 "T_i": t_salida,
                                 "L_i": largo,
                                 "T_sobre_L": t_salida / largo,
+                                "L_costo_ff": costo,
                             }
                         )
                 print(f"{nombre} {motor} rho={rho:g} 1/d={d_inv:g}", flush=True)

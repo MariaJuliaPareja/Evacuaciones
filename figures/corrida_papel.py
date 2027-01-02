@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import random
+from collections import deque
 from typing import Any
 
 import numpy as np
@@ -173,6 +174,44 @@ def largo_li(ff: Floor_field, inicio: tuple[int, int], motor: str) -> float:
     finally:
         random.setstate(estado)
         np.random.set_state(estado_np)
+
+
+def distancias_en_pasos(ff: Floor_field) -> np.ndarray:
+    """Pasos mínimos de cada celda a la puerta más cercana: 8 vecinos, la diagonal cuenta 1.
+
+    Ignora a los otros agentes. Las paredes y los obstáculos (φ >= 500) no se pisan, igual que en
+    `reglas_etapa._vecinos`. Las celdas sin camino quedan en -1.
+
+    # [CAMBIO] L_i de la Fig. B ahora se mide en pasos y no con el coste del floor field (diagonal 1.5),
+    # porque T_i cuenta pasos y con el coste salían razones T_i/L_i < 1.
+    """
+    alto, ancho = ff.valores.shape
+    dist = np.full((alto, ancho), -1, dtype=int)
+    cola: deque[tuple[int, int]] = deque()
+    for (x, y) in ff.puertas:
+        dist[y, x] = 0
+        cola.append((x, y))
+    while cola:
+        x, y = cola.popleft()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nx, ny = x + dx, y + dy
+                if not (0 <= nx < ancho and 0 <= ny < alto):
+                    continue
+                if ff.valores[ny, nx] >= 500 or dist[ny, nx] != -1:
+                    continue
+                dist[ny, nx] = dist[y, x] + 1
+                cola.append((nx, ny))
+    return dist
+
+
+def largo_pasos(dist: np.ndarray, inicio: tuple[int, int]) -> float:
+    """L_i en pasos desde la celda inicial. NaN si no hay camino."""
+    x, y = inicio
+    valor = int(dist[y, x])
+    return float(valor) if valor > 0 else float("nan")
 
 
 def media_ocupacion(ocupacion: list[tuple[int, int, int]]) -> tuple[float, float, float]:
